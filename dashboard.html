@@ -1,0 +1,1008 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PEATSNG — Live Emergency Alert Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Space+Mono:wght@400;700&family=Syne:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --red: #FF2D2D;
+    --red-dim: #8B0000;
+    --amber: #FF8C00;
+    --green: #00FF88;
+    --blue: #00BFFF;
+    --bg: #0A0A0F;
+    --panel: #10101A;
+    --border: #1E1E30;
+    --text: #E8E8F0;
+    --muted: #555570;
+    --pulse: #FF2D2D;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.04) 2px, rgba(0,0,0,0.04) 4px);
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  /* HEADER */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 32px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(10,10,15,0.95);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    backdrop-filter: blur(12px);
+  }
+
+  .logo {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 2rem;
+    letter-spacing: 4px;
+    color: var(--red);
+    text-shadow: 0 0 20px rgba(255,45,45,0.5);
+  }
+
+  .logo span { color: var(--text); }
+
+  .header-status {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    font-size: 0.7rem;
+    letter-spacing: 2px;
+    color: var(--muted);
+  }
+
+  .live-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 10px var(--green);
+    animation: blink 1.5s ease-in-out infinite;
+  }
+
+  .header-clock {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1.1rem;
+    letter-spacing: 3px;
+    color: var(--text);
+  }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.2; }
+  }
+
+  /* ALERT BANNER */
+  .alert-banner {
+    background: linear-gradient(90deg, #FF2D2D, #8B0000, #FF2D2D);
+    background-size: 200% auto;
+    animation: banner-scroll 3s linear infinite, slideIn 0.5s ease;
+    padding: 12px 32px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1.2rem;
+    letter-spacing: 4px;
+    cursor: pointer;
+    transition: opacity 0.3s;
+  }
+
+  .alert-banner.hidden { display: none; }
+
+  @keyframes banner-scroll {
+    0% { background-position: 0% center; }
+    100% { background-position: 200% center; }
+  }
+
+  @keyframes slideIn {
+    from { transform: translateY(-100%); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+  }
+
+  .alert-icon {
+    font-size: 1.5rem;
+    animation: shake 0.4s ease-in-out infinite alternate;
+  }
+
+  @keyframes shake {
+    from { transform: rotate(-5deg); }
+    to { transform: rotate(5deg); }
+  }
+
+  /* MAIN LAYOUT */
+  .container {
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    height: calc(100vh - 108px);
+    gap: 0;
+  }
+
+  /* SIDEBAR */
+  .sidebar {
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .sidebar-header {
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .sidebar-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 0.6rem;
+    letter-spacing: 3px;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+
+  .alert-count {
+    background: rgba(255,45,45,0.2);
+    color: var(--red);
+    border: 1px solid var(--red);
+    padding: 2px 8px;
+    font-size: 0.6rem;
+    letter-spacing: 1px;
+  }
+
+  .alert-card {
+    padding: 18px 24px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    transition: background 0.2s;
+    position: relative;
+  }
+
+  .alert-card:hover, .alert-card.active {
+    background: rgba(255,45,45,0.06);
+  }
+
+  .alert-card.active::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 3px;
+    background: var(--red);
+    box-shadow: 0 0 10px var(--red);
+  }
+
+  .card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+
+  .card-name {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 0.85rem;
+    letter-spacing: 1px;
+  }
+
+  .card-time {
+    font-size: 0.6rem;
+    color: var(--muted);
+  }
+
+  .card-location {
+    font-size: 0.65rem;
+    color: var(--muted);
+    margin-bottom: 8px;
+    line-height: 1.4;
+  }
+
+  .severity-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 2px;
+    font-size: 0.55rem;
+    letter-spacing: 2px;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+
+  .severity-critical { background: rgba(255,45,45,0.2); color: var(--red); border: 1px solid var(--red); }
+  .severity-active { background: rgba(255,140,0,0.2); color: var(--amber); border: 1px solid var(--amber); }
+  .severity-resolved { background: rgba(0,255,136,0.1); color: var(--green); border: 1px solid var(--green); }
+
+  .loading-card {
+    padding: 24px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.7rem;
+    letter-spacing: 2px;
+  }
+
+  .spinner {
+    display: inline-block;
+    width: 16px; height: 16px;
+    border: 2px solid var(--border);
+    border-top-color: var(--red);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    margin-bottom: 8px;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .sidebar-footer {
+    padding: 20px 24px;
+    border-top: 1px solid var(--border);
+    margin-top: auto;
+  }
+
+  .sidebar-footer-title {
+    font-size: 0.55rem;
+    letter-spacing: 2px;
+    color: var(--muted);
+    margin-bottom: 10px;
+    text-transform: uppercase;
+  }
+
+  .tech-list {
+    font-size: 0.65rem;
+    line-height: 2;
+    color: var(--text);
+  }
+
+  /* MAIN CONTENT */
+  .main-content {
+    overflow-y: auto;
+    padding: 28px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  /* EMPTY STATE */
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    gap: 16px;
+    color: var(--muted);
+    text-align: center;
+  }
+
+  .empty-icon {
+    font-size: 4rem;
+    opacity: 0.3;
+  }
+
+  .empty-title {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1.5rem;
+    letter-spacing: 4px;
+    color: var(--muted);
+  }
+
+  .empty-sub {
+    font-size: 0.65rem;
+    letter-spacing: 2px;
+    line-height: 1.8;
+  }
+
+  /* ALERT DETAIL */
+  .profile-section {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    padding: 24px 28px;
+    position: relative;
+    overflow: hidden;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 20px;
+    align-items: start;
+  }
+
+  .profile-section::after {
+    content: '⚠ SOS';
+    position: absolute;
+    top: 10px; right: 16px;
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 3.5rem;
+    color: rgba(255,45,45,0.06);
+    letter-spacing: 8px;
+    pointer-events: none;
+  }
+
+  .photo-placeholder {
+    width: 80px; height: 80px;
+    border: 2px solid var(--red);
+    box-shadow: 0 0 20px rgba(255,45,45,0.2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2.5rem;
+    background: rgba(255,45,45,0.05);
+    flex-shrink: 0;
+  }
+
+  .profile-info { display: flex; flex-direction: column; gap: 4px; }
+
+  .profile-name {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1.6rem;
+    letter-spacing: 3px;
+    color: var(--text);
+    margin-bottom: 4px;
+  }
+
+  .profile-detail {
+    font-size: 0.68rem;
+    line-height: 1.6;
+    color: var(--muted);
+  }
+
+  .detail-label {
+    color: var(--muted);
+    margin-right: 8px;
+    letter-spacing: 1px;
+  }
+
+  .profile-detail strong { color: var(--text); }
+
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    font-size: 0.65rem;
+    letter-spacing: 2px;
+    font-weight: 700;
+    border-radius: 2px;
+  }
+
+  .status-pill.critical {
+    background: rgba(255,45,45,0.15);
+    color: var(--red);
+    border: 1px solid var(--red);
+    box-shadow: 0 0 15px rgba(255,45,45,0.2);
+  }
+
+  .status-pill.active {
+    background: rgba(255,140,0,0.15);
+    color: var(--amber);
+    border: 1px solid var(--amber);
+  }
+
+  /* INFO GRID */
+  .info-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+  }
+
+  .info-box {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    padding: 16px 20px;
+    transition: border-color 0.2s;
+  }
+
+  .info-box:hover { border-color: rgba(255,45,45,0.3); }
+
+  .info-box-label {
+    font-size: 0.55rem;
+    letter-spacing: 2px;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 8px;
+  }
+
+  .info-box-value {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1.2rem;
+    letter-spacing: 2px;
+    color: var(--text);
+  }
+
+  .info-box-value.highlight { color: var(--green); }
+  .info-box-value.warn { color: var(--amber); }
+
+  /* MAP SECTION */
+  .map-section {
+    background: var(--panel);
+    border: 1px solid var(--border);
+  }
+
+  .section-title {
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.6rem;
+    letter-spacing: 3px;
+    color: var(--muted);
+    text-transform: uppercase;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .map-mock {
+    height: 200px;
+    background:
+      repeating-linear-gradient(0deg, transparent, transparent 39px, rgba(255,45,45,0.04) 39px, rgba(255,45,45,0.04) 40px),
+      repeating-linear-gradient(90deg, transparent, transparent 39px, rgba(255,45,45,0.04) 39px, rgba(255,45,45,0.04) 40px),
+      radial-gradient(ellipse at center, rgba(255,45,45,0.05) 0%, transparent 70%),
+      #0A0A14;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .map-pin {
+    width: 16px; height: 16px;
+    background: var(--red);
+    border-radius: 50% 50% 50% 0;
+    transform: rotate(-45deg);
+    box-shadow: 0 0 20px rgba(255,45,45,0.8), 0 0 40px rgba(255,45,45,0.4);
+    position: absolute;
+    animation: pinPulse 2s ease-in-out infinite;
+  }
+
+  @keyframes pinPulse {
+    0%, 100% { box-shadow: 0 0 20px rgba(255,45,45,0.8), 0 0 40px rgba(255,45,45,0.4); }
+    50% { box-shadow: 0 0 30px rgba(255,45,45,1), 0 0 60px rgba(255,45,45,0.6); }
+  }
+
+  .map-ring {
+    position: absolute;
+    border: 1px solid rgba(255,45,45,0.3);
+    border-radius: 50%;
+    animation: ringExpand 2s ease-out infinite;
+  }
+
+  @keyframes ringExpand {
+    0% { width: 20px; height: 20px; opacity: 0.8; }
+    100% { width: 100px; height: 100px; opacity: 0; }
+  }
+
+  .map-coords-label {
+    position: absolute;
+    bottom: 12px;
+    left: 16px;
+    font-size: 0.6rem;
+    color: var(--green);
+    letter-spacing: 1px;
+  }
+
+  .map-location-label {
+    position: absolute;
+    top: 12px;
+    left: 16px;
+    font-size: 0.6rem;
+    color: var(--red);
+    letter-spacing: 2px;
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 0.9rem;
+  }
+
+  /* ACTIONS */
+  .actions {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .action-btn {
+    padding: 12px 20px;
+    font-family: 'Space Mono', monospace;
+    font-size: 0.7rem;
+    letter-spacing: 2px;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--text);
+    text-transform: uppercase;
+    transition: all 0.2s;
+    flex: 1;
+    min-width: 160px;
+  }
+
+  .action-btn:hover {
+    border-color: var(--red);
+    color: var(--red);
+    box-shadow: 0 0 15px rgba(255,45,45,0.15);
+  }
+
+  .action-btn.primary {
+    background: rgba(255,45,45,0.1);
+    border-color: var(--red);
+    color: var(--red);
+  }
+
+  .action-btn.primary:hover {
+    background: rgba(255,45,45,0.2);
+    box-shadow: 0 0 20px rgba(255,45,45,0.3);
+  }
+
+  /* TECH STRIP */
+  .tech-strip {
+    display: flex;
+    gap: 8px;
+    padding: 10px 32px;
+    border-top: 1px solid var(--border);
+    overflow-x: auto;
+    background: var(--panel);
+    flex-wrap: wrap;
+  }
+
+  .tech-tag {
+    padding: 3px 10px;
+    border: 1px solid var(--border);
+    font-size: 0.55rem;
+    letter-spacing: 1px;
+    color: var(--muted);
+    white-space: nowrap;
+    text-transform: uppercase;
+  }
+
+  /* TOAST */
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    background: var(--panel);
+    border: 1px solid var(--green);
+    color: var(--green);
+    padding: 12px 20px;
+    font-size: 0.7rem;
+    letter-spacing: 1px;
+    display: none;
+    z-index: 9999;
+    box-shadow: 0 0 20px rgba(0,255,136,0.2);
+    animation: fadeIn 0.3s ease;
+  }
+
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* REFRESH BTN */
+  .refresh-btn {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    padding: 4px 10px;
+    font-size: 0.6rem;
+    font-family: 'Space Mono', monospace;
+    cursor: pointer;
+    letter-spacing: 1px;
+    transition: all 0.2s;
+  }
+
+  .refresh-btn:hover { border-color: var(--green); color: var(--green); }
+
+  .two-col { display: grid; grid-template-columns: 1fr 280px; gap: 16px; }
+
+  .kin-section {
+    background: var(--panel);
+    border: 1px solid var(--border);
+  }
+
+  .kin-card {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .kin-avatar {
+    font-size: 1.5rem;
+    width: 36px; height: 36px;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .kin-info { flex: 1; }
+  .kin-name { font-size: 0.72rem; font-weight: 700; font-family: 'Syne', sans-serif; }
+  .kin-rel { font-size: 0.58rem; color: var(--muted); margin: 2px 0; }
+  .kin-phone { font-size: 0.6rem; color: var(--blue); }
+
+  .scrollable-alerts {
+    flex: 1;
+    overflow-y: auto;
+  }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">PEATS<span>NG</span></div>
+  <div class="header-status">
+    <div style="display:flex;align-items:center;gap:8px;">
+      <div class="live-dot"></div>
+      <span>LIVE FEED</span>
+    </div>
+    <div class="header-clock" id="headerClock">--:--:--</div>
+    <span id="connStatus" style="color:var(--muted)">CONNECTING...</span>
+  </div>
+</header>
+
+<!-- ALERT BANNER -->
+<div class="alert-banner" id="alertBanner" onclick="dismissBanner()">
+  <span class="alert-icon">🚨</span>
+  <span id="bannerText">INCOMING SOS ALERT — CLICK TO DISMISS</span>
+  <span style="margin-left:auto;font-size:0.8rem;opacity:0.7">✕</span>
+</div>
+
+<!-- MAIN -->
+<div class="container">
+
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+    <div class="sidebar-header">
+      <span class="sidebar-title">Active Alerts</span>
+      <span class="alert-count" id="alertCountBadge">0 ACTIVE</span>
+    </div>
+
+    <div class="scrollable-alerts" id="alertList">
+      <div class="loading-card">
+        <div class="spinner"></div>
+        <div>LOADING ALERTS...</div>
+      </div>
+    </div>
+
+    <div class="sidebar-footer">
+      <div class="sidebar-footer-title">Device Stack</div>
+      <div class="tech-list">
+        ESP32 SEEED STUDIO<br>
+        ZX303 GPS + GSM MODULE<br>
+        LiPo 3.7V Battery<br>
+        SOS Push Button<br>
+        MQTT → HiveMQ → Supabase
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN CONTENT -->
+  <div class="main-content" id="mainContent">
+    <div class="empty-state" id="emptyState">
+      <div class="empty-icon">📡</div>
+      <div class="empty-title">AWAITING SOS SIGNALS</div>
+      <div class="empty-sub">
+        No alerts selected.<br>
+        Click an alert from the sidebar<br>
+        or trigger one from Node-RED.
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- TECH STRIP -->
+<div class="tech-strip">
+  <span class="tech-tag">ESP32 SEEED STUDIO</span>
+  <span class="tech-tag">ZX303 GPS/GSM</span>
+  <span class="tech-tag">MQTT PROTOCOL</span>
+  <span class="tech-tag">HIVEMQ BROKER</span>
+  <span class="tech-tag">NODE.JS BACKEND</span>
+  <span class="tech-tag">SUPABASE DB</span>
+  <span class="tech-tag">NIMC NIN API</span>
+  <span class="tech-tag">NODE-RED SIMULATION</span>
+  <span class="tech-tag">AES-256 ENCRYPTED</span>
+</div>
+
+<!-- TOAST -->
+<div class="toast" id="toast"></div>
+
+<script>
+  // ============================
+  // CONFIG — UPDATE THESE
+  // ============================
+  const SUPABASE_URL = 'https://ahpfngupvzfnmquqijsc.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_aGlug_iL45FkkKhtUSMhvQ_t5LqMcZB';
+
+  // ============================
+  // STATE
+  // ============================
+  let allAlerts = [];
+  let selectedAlert = null;
+  let alertSeconds = {};
+
+  // ============================
+  // CLOCK
+  // ============================
+  function updateClock() {
+    const now = new Date();
+    document.getElementById('headerClock').textContent =
+      now.toLocaleTimeString('en-GB', { hour12: false });
+  }
+  setInterval(updateClock, 1000);
+  updateClock();
+
+  // ============================
+  // FETCH ALERTS FROM SUPABASE
+  // ============================
+  async function fetchAlerts() {
+    try {
+      const res = await fetch(
+        `${SUPABASE_URL}/rest/v1/sos_alerts?order=created_at.desc&limit=50`,
+        { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } }
+      );
+      const data = await res.json();
+      document.getElementById('connStatus').textContent = '● CONNECTED';
+      document.getElementById('connStatus').style.color = 'var(--green)';
+
+      const prevCount = allAlerts.length;
+      allAlerts = data;
+
+      // Show banner if new alert arrived
+      if (allAlerts.length > prevCount && prevCount > 0) {
+        const newest = allAlerts[0];
+        document.getElementById('bannerText').textContent =
+          `NEW SOS ALERT — DEVICE ${newest.device_id} — ${newest.location || 'UNKNOWN LOCATION'} — CLICK TO DISMISS`;
+        document.getElementById('alertBanner').classList.remove('hidden');
+      }
+
+      renderSidebar();
+      updateAlertCount();
+
+      // Auto-select first if nothing selected
+      if (!selectedAlert && allAlerts.length > 0) {
+        selectAlert(allAlerts[0]);
+      } else if (selectedAlert) {
+        // Refresh selected alert data
+        const updated = allAlerts.find(a => a.id === selectedAlert.id);
+        if (updated) renderMainContent(updated);
+      }
+    } catch (err) {
+      document.getElementById('connStatus').textContent = '● ERROR';
+      document.getElementById('connStatus').style.color = 'var(--red)';
+      console.error('Fetch error:', err);
+    }
+  }
+
+  // ============================
+  // RENDER SIDEBAR
+  // ============================
+  function renderSidebar() {
+    const list = document.getElementById('alertList');
+    if (allAlerts.length === 0) {
+      list.innerHTML = `<div class="loading-card" style="color:var(--muted)">
+        <div style="font-size:2rem;margin-bottom:8px;opacity:0.3">📭</div>
+        <div>NO ALERTS YET</div>
+        <div style="margin-top:4px;font-size:0.55rem;">TRIGGER FROM NODE-RED</div>
+      </div>`;
+      return;
+    }
+
+    list.innerHTML = allAlerts.map((alert, i) => {
+      const isActive = selectedAlert && selectedAlert.id === alert.id;
+      const time = new Date(alert.timestamp || alert.created_at).toLocaleTimeString('en-GB', { hour12: false });
+      const badgeClass = alert.status === 'resolved' ? 'severity-resolved' : i === 0 ? 'severity-critical' : 'severity-active';
+      const badgeText = alert.status === 'resolved' ? '✓ RESOLVED' : i === 0 ? '● CRITICAL' : '● ACTIVE';
+
+      return `<div class="alert-card ${isActive ? 'active' : ''}" onclick="selectAlertById('${alert.id}')">
+        <div class="card-top">
+          <span class="card-name">${alert.device_id}</span>
+          <span class="card-time">${time}</span>
+        </div>
+        <div class="card-location">📍 ${alert.location || `${parseFloat(alert.lat).toFixed(4)}°N, ${parseFloat(alert.lon).toFixed(4)}°E`}</div>
+        <span class="severity-badge ${badgeClass}">${badgeText}</span>
+      </div>`;
+    }).join('');
+  }
+
+  function updateAlertCount() {
+    const active = allAlerts.filter(a => a.status !== 'resolved').length;
+    document.getElementById('alertCountBadge').textContent = `${active} ACTIVE`;
+  }
+
+  // ============================
+  // SELECT ALERT
+  // ============================
+  function selectAlertById(id) {
+    const alert = allAlerts.find(a => a.id === id);
+    if (alert) selectAlert(alert);
+  }
+
+  function selectAlert(alert) {
+    selectedAlert = alert;
+    renderSidebar();
+    renderMainContent(alert);
+    document.getElementById('emptyState') && (document.getElementById('emptyState').style.display = 'none');
+  }
+
+  // ============================
+  // RENDER MAIN CONTENT
+  // ============================
+  function renderMainContent(alert) {
+    const time = new Date(alert.timestamp || alert.created_at).toLocaleString('en-GB');
+    const lat = parseFloat(alert.lat).toFixed(4);
+    const lon = parseFloat(alert.lon).toFixed(4);
+    const bat = alert.battery_pct;
+    const batColor = bat > 50 ? 'var(--green)' : bat > 20 ? 'var(--amber)' : 'var(--red)';
+    const isFirst = allAlerts.indexOf(alert) === 0;
+
+    document.getElementById('mainContent').innerHTML = `
+
+      <!-- PROFILE -->
+      <div class="profile-section">
+        <div class="photo-placeholder">📟</div>
+        <div class="profile-info">
+          <div class="profile-name">${alert.device_id}</div>
+          <div class="profile-detail"><span class="detail-label">LOCATION</span> <strong>${alert.location || 'Unknown'}</strong></div>
+          <div class="profile-detail"><span class="detail-label">TIMESTAMP</span> <strong>${time}</strong></div>
+          <div class="profile-detail"><span class="detail-label">SIGNAL</span> <strong>${alert.signal || '4G'}</strong></div>
+          <div class="profile-detail"><span class="detail-label">GPS</span> <strong>${lat}°N, ${lon}°E</strong></div>
+          <div class="profile-detail"><span class="detail-label">SPEED</span> <strong>${parseFloat(alert.speed_kmh || 0).toFixed(1)} km/h</strong></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end;">
+          <div class="status-pill ${isFirst ? 'critical' : 'active'}">
+            <span style="width:6px;height:6px;border-radius:50%;background:currentColor;animation:blink 1s infinite;display:inline-block"></span>
+            ${isFirst ? 'CRITICAL SOS' : 'ACTIVE SOS'}
+          </div>
+          <div style="font-size:0.6rem;color:var(--muted);text-align:right;line-height:1.8;">
+            Battery: <span style="color:${batColor}">${bat}%</span><br>
+            GPS Lock: <span style="color:var(--green)">✓ VALID</span><br>
+            Signal: ${alert.signal || '4G'}
+          </div>
+          <button class="refresh-btn" onclick="resolveAlert('${alert.id}')">✓ MARK RESOLVED</button>
+        </div>
+      </div>
+
+      <!-- STATS -->
+      <div class="info-grid">
+        <div class="info-box">
+          <div class="info-box-label">GPS Coordinates</div>
+          <div class="info-box-value">${lat}°N</div>
+          <div style="font-size:0.65rem;color:var(--muted);margin-top:2px;">${lon}°E</div>
+        </div>
+        <div class="info-box">
+          <div class="info-box-label">Location</div>
+          <div class="info-box-value" style="font-size:0.9rem;">${alert.location || 'Unknown'}</div>
+        </div>
+        <div class="info-box">
+          <div class="info-box-label">Battery Level</div>
+          <div class="info-box-value ${bat > 50 ? 'highlight' : bat > 20 ? 'warn' : ''}" style="color:${batColor}">${bat}%</div>
+        </div>
+        <div class="info-box">
+          <div class="info-box-label">Speed at Trigger</div>
+          <div class="info-box-value">${parseFloat(alert.speed_kmh || 0).toFixed(1)} <span style="font-size:0.7rem">KM/H</span></div>
+        </div>
+        <div class="info-box">
+          <div class="info-box-label">Signal Type</div>
+          <div class="info-box-value">${alert.signal || '4G'}</div>
+        </div>
+        <div class="info-box">
+          <div class="info-box-label">Alert Status</div>
+          <div class="info-box-value" style="color:${alert.status === 'resolved' ? 'var(--green)' : 'var(--red)'}">
+            ${(alert.status || 'ACTIVE').toUpperCase()}
+          </div>
+        </div>
+      </div>
+
+      <!-- MAP + KIN -->
+      <div class="two-col">
+        <div class="map-section">
+          <div class="section-title">
+            <span>LIVE LOCATION</span>
+            <span style="color:var(--green);display:flex;align-items:center;gap:6px;">
+              <span style="width:5px;height:5px;border-radius:50%;background:var(--green);display:inline-block;animation:blink 1s infinite"></span>
+              GPS LOCKED
+            </span>
+          </div>
+          <div class="map-mock">
+            <div class="map-ring"></div>
+            <div class="map-pin"></div>
+            <div class="map-location-label">⚠ ${alert.device_id}</div>
+            <div class="map-coords-label">${lat}°N  ${lon}°E — ${alert.location || 'Nigeria'}</div>
+          </div>
+        </div>
+
+        <div class="kin-section">
+          <div class="section-title">NEXT OF KIN</div>
+          <div class="kin-card">
+            <div class="kin-avatar">👨</div>
+            <div class="kin-info">
+              <div class="kin-name">Primary Contact</div>
+              <div class="kin-rel">Next of Kin — Primary</div>
+              <div class="kin-phone">+234 803 000 0000</div>
+            </div>
+            <span style="font-size:0.6rem;color:var(--amber)">⏳ ALERTING</span>
+          </div>
+          <div class="kin-card">
+            <div class="kin-avatar">👩</div>
+            <div class="kin-info">
+              <div class="kin-name">Secondary Contact</div>
+              <div class="kin-rel">Next of Kin — Secondary</div>
+              <div class="kin-phone">+234 812 000 0000</div>
+            </div>
+            <span style="font-size:0.6rem;color:var(--muted)">⏸ STANDBY</span>
+          </div>
+          <div style="padding:12px 16px;">
+            <div style="font-size:0.55rem;color:var(--muted);letter-spacing:2px;margin-bottom:6px;">DEVICE ID</div>
+            <div style="font-family:'Bebas Neue',sans-serif;font-size:1.1rem;letter-spacing:2px;color:var(--red);">${alert.device_id}</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ACTIONS -->
+      <div class="actions">
+        <button class="action-btn primary" onclick="showToast('🚑 Dispatching emergency response...')">🚑 DISPATCH RESPONSE</button>
+        <button class="action-btn" onclick="showToast('📞 Calling next of kin...')">📞 CALL KIN</button>
+        <button class="action-btn" onclick="showToast('🔔 SMS alert sent to contacts...')">🔔 SEND SMS</button>
+        <button class="action-btn" onclick="showToast('📄 Incident report generated.')">📄 GENERATE REPORT</button>
+      </div>
+    `;
+  }
+
+  // ============================
+  // RESOLVE ALERT
+  // ============================
+  async function resolveAlert(id) {
+    try {
+      await fetch(`${SUPABASE_URL}/rest/v1/sos_alerts?id=eq.${id}`, {
+        method: 'PATCH',
+        headers: {
+          apikey: SUPABASE_KEY,
+          Authorization: `Bearer ${SUPABASE_KEY}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal'
+        },
+        body: JSON.stringify({ status: 'resolved' })
+      });
+      showToast('✓ Alert marked as resolved');
+      fetchAlerts();
+    } catch (err) {
+      showToast('❌ Failed to update alert');
+    }
+  }
+
+  // ============================
+  // UI HELPERS
+  // ============================
+  function dismissBanner() {
+    document.getElementById('alertBanner').classList.add('hidden');
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.style.display = 'block';
+    setTimeout(() => { t.style.display = 'none'; }, 3000);
+  }
+
+  // ============================
+  // AUTO REFRESH EVERY 10s
+  // ============================
+  fetchAlerts();
+  setInterval(fetchAlerts, 10000);
+</script>
+</body>
+</html>
